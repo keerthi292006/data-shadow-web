@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "minK": 10,
+  "dpEpsilonDefault": 1,
+  "dpEpsilonStrong": 0.5,
+  "dpSessionBudgetMax": 5.0
+}

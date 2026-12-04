@@ -1,0 +1,141 @@
+name: DataShadow CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  client:
+    name: Client Lint, Build & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - name: Install Rust WASM target
+        run: rustup target add wasm32-unknown-unknown
+      - run: npm run build
+      - name: Verify built SRI and deployment security directives
+        working-directory: .
+        run: |
+          node tests/security/check-sri.mjs
+          node tests/security/check-deployment-config.mjs
+      - run: npm run test:coverage
+
+  server:
+    name: Server Lint & Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: server/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest
+
+  privacy-leak-gate:
+    name: Privacy & Policy Gate
+    needs: [client, server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: "npm"
+          cache-dependency-path: |
+            client/package-lock.json
+            tests/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci --prefix client
+      - run: npm ci --prefix tests
+      - run: pip install -r server/requirements.txt -r tests/requirements-security.txt
+      - run: npm --prefix tests exec -- playwright install --with-deps chromium firefox webkit
+      - run: npm --prefix tests run test:e2e
+      - run: npm --prefix tests audit --audit-level=high
+
+  web-security-audit:
+    name: ZAP, Lighthouse & Deployment Config
+    needs: [client, server]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: "npm"
+          cache-dependency-path: |
+            client/package-lock.json
+            tests/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci --prefix client
+      - run: npm ci --prefix tests
+      - run: pip install -r server/requirements.txt
+      - name: Install Rust WASM target
+        run: rustup target add wasm32-unknown-unknown
+      - run: npm --prefix client run build
+      - name: Verify deployment directives
+        run: node tests/security/check-deployment-config.mjs
+      - name: Install Lighthouse Chromium
+        run: npm --prefix tests exec -- playwright install --with-deps chromium
+      - name: Start local audit target
+        run: |
+          PYTHONPATH=server APP_ENV=development DATABASE_URL=sqlite+pysqlite:///:memory: python -m uvicorn app.main:app --host 127.0.0.1 --port 18000 > /tmp/datashadow-api.log 2>&1 &
+          VITE_API_PROXY_TARGET=http://127.0.0.1:18000 npm --prefix client run preview -- --host 127.0.0.1 --port 4173 > /tmp/datashadow-client.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ > /dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:4173/ > /dev/null
+      - name: OWASP ZAP baseline scan
+        run: |
+          mkdir -p tests/test-results/zap-work
+          chmod 777 tests/test-results/zap-work
+          cp tests/security/zap-baseline.conf tests/test-results/zap-work/zap-baseline.conf
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/tests/test-results/zap-work:/zap/wrk:rw" \
+            -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py --autooff \
+            -t http://127.0.0.1:4173 \
+            -c /zap/wrk/zap-baseline.conf \
+            -m 2 -I -J zap.json -s
+          node tests/security/check-zap-high-risk.mjs tests/test-results/zap-work/zap.json
+      - name: Lighthouse 4G timing
+        working-directory: tests
+        run: |
+          mkdir -p test-results
+          CHROME_PATH=$(node -e "console.log(require('@playwright/test').chromium.executablePath())")
+          ./node_modules/.bin/lighthouse http://127.0.0.1:4173 \
+            --chrome-path="$CHROME_PATH" \
+            --chrome-flags="--headless --no-sandbox" \
+            --throttling-method=simulate \
+            --throttling.rttMs=150 \
+            --throttling.throughputKbps=1638 \
+            --throttling.cpuSlowdownMultiplier=4 \
+            --only-categories=performance,accessibility \
+            --output=json \
+            --output-path=test-results/lighthouse.json
+          cd ..
+          node tests/security/check-lighthouse.mjs

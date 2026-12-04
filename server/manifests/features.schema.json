@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DataShadow Feature Manifests",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "features"],
+  "properties": {
+    "version": { "type": "string", "minLength": 1 },
+    "features": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "description",
+          "class",
+          "consentCategory",
+          "inputs",
+          "localFunction",
+          "remoteEndpoint",
+          "remoteNeeds",
+          "transforms",
+          "modelSizeMB",
+          "allOutputsLocalCapable",
+          "offlineCapable",
+          "queueableOffline",
+          "tokenizationOnly",
+          "hasLocalCompute",
+          "supportsWeakDeviceSplit",
+          "hasLightweightDeterministicFallback",
+          "remoteCostTier",
+          "estimatedLocalMs",
+          "estimatedServerMs"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "class": {
+            "type": "string",
+            "enum": ["LOCAL_ONLY", "LOCAL_PREFERRED", "SPLIT", "REMOTE_REQUIRED"]
+          },
+          "consentCategory": { "type": "string", "minLength": 1 },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["level", "category"],
+              "properties": {
+                "level": { "type": "string", "enum": ["L0", "L1", "L2", "L3"] },
+                "category": { "type": "string", "minLength": 1 },
+                "required": { "type": "boolean" }
+              }
+            }
+          },
+          "localFunction": { "type": ["string", "null"] },
+          "remoteEndpoint": { "type": ["string", "null"] },
+          "remoteNeeds": { "type": "array", "items": { "type": "string" } },
+          "transforms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["derive", "generalize", "tokenize", "dp", "encrypt", "suppress"]
+            }
+          },
+          "modelSizeMB": { "type": "number", "minimum": 0 },
+          "allOutputsLocalCapable": { "type": "boolean" },
+          "offlineCapable": { "type": "boolean" },
+          "queueableOffline": { "type": "boolean" },
+          "tokenizationOnly": { "type": "boolean" },
+          "hasLocalCompute": { "type": "boolean" },
+          "supportsWeakDeviceSplit": { "type": "boolean" },
+          "hasLightweightDeterministicFallback": { "type": "boolean" },
+          "remoteCostTier": { "type": "string", "enum": ["low", "medium", "high"] },
+          "estimatedLocalMs": { "type": "number", "minimum": 0 },
+          "estimatedServerMs": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

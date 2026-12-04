@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+client/node_modules/
+tests/node_modules/
+
+# Build outputs
+client/dist/
+dist/
+*.tsbuildinfo
+
+# Python
+server/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Test / tool caches
+.vitest/
+coverage/
+client/coverage/
+playwright-report/
+test-results/
+*.log
+
+# Local secrets / env
+.env
+.env.*
+!.env.example

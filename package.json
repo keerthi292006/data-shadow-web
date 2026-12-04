@@ -1,0 +1,20 @@
+{
+  "name": "datashadow-web",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "typecheck": "npm --prefix client run typecheck",
+    "lint:client": "npm --prefix client run lint",
+    "lint:server": "cd server && .venv\\Scripts\\python.exe -m ruff check .",
+    "lint": "npm run lint:client && npm run lint:server",
+    "format:client": "npm --prefix client run format",
+    "format:server": "cd server && .venv\\Scripts\\python.exe -m ruff format .",
+    "format": "npm run format:client && npm run format:server",
+    "format:check": "npm --prefix client run format:check && cd server && .venv\\Scripts\\python.exe -m ruff format --check .",
+    "test:client": "npm --prefix client test",
+    "test:server": "cd server && .venv\\Scripts\\python.exe -m pytest",
+    "test": "npm run test:client && npm run test:server"
+  }
+}
