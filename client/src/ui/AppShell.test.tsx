@@ -1,9 +1,13 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as guard from '../guard';
 import { AppShell } from './AppShell';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function chooseFeature(title: string) {
   const card = screen
@@ -83,5 +87,66 @@ describe('DataShadow privacy-first feature flows', () => {
         value: wasOnline
       });
     }
+  });
+
+  it('surfaces session 404 errors without retrying infinitely and keeps consent off', async () => {
+    const guardedFetchSpy = vi
+      .spyOn(guard, 'guardedFetch')
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+
+    render(<AppShell />);
+    chooseFeature('Health Risk Check');
+
+    const healthConsent = screen.getByRole('checkbox', {
+      name: 'Allow Health insights'
+    });
+    expect(healthConsent).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: /review privacy decision/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Could not create an anonymous session (404).')
+      ).toBeVisible();
+    });
+    expect(guardedFetchSpy).toHaveBeenCalledTimes(1);
+    expect(guardedFetchSpy).toHaveBeenCalledWith('/api/v1/sessions', { method: 'POST' });
+    expect(healthConsent).not.toBeChecked();
+  });
+
+  it('reports invalid non-JSON session responses clearly', async () => {
+    const guardedFetchSpy = vi
+      .spyOn(guard, 'guardedFetch')
+      .mockResolvedValueOnce(new Response('<html>fallback</html>', { status: 200 }));
+
+    render(<AppShell />);
+    chooseFeature('Health Risk Check');
+    fireEvent.click(screen.getByRole('button', { name: /review privacy decision/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('The anonymous session endpoint returned an invalid response.')
+      ).toBeVisible();
+    });
+    expect(guardedFetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports session network reachability failures without retrying infinitely', async () => {
+    const guardedFetchSpy = vi
+      .spyOn(guard, 'guardedFetch')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    render(<AppShell />);
+    chooseFeature('Loan Pre-Eligibility');
+    fireEvent.click(screen.getByRole('button', { name: /review privacy decision/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Could not reach the anonymous session service. Verify that the API is running and routed at /api/v1.'
+        )
+      ).toBeVisible();
+    });
+    expect(guardedFetchSpy).toHaveBeenCalledTimes(1);
   });
 });

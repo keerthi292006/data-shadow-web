@@ -339,3 +339,25 @@ def test_log_scrubber_redacts_l3_patterns() -> None:
         )
         assert PIIScrubbingFilter().filter(record)
         assert "ABCDE1234F" not in record.getMessage()
+
+
+def test_vercel_entrypoint_and_serverless_lazy_db_init() -> None:
+    import importlib.util
+
+    entrypoint_path = Path(__file__).resolve().parents[2] / "api" / "index.py"
+    spec = importlib.util.spec_from_file_location("vercel_api_index", entrypoint_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.app is not None
+
+    # Simulate serverless ASGI dispatch when lifespan startup has not run.
+    serverless_app = create_app()
+    client = TestClient(serverless_app)
+    session_response = client.post("/api/v1/sessions")
+    assert session_response.status_code == 201
+    session_id = session_response.json()["sessionId"]
+    assert session_id
+
+    policy_response = client.get("/api/v1/policy", headers=_session_headers(session_id))
+    assert policy_response.status_code == 200

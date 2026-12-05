@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from time import perf_counter
@@ -31,12 +32,24 @@ from app.services.store import (
 logger = logging.getLogger("datashadow.api")
 
 
+def _ensure_database_initialized(application: FastAPI) -> None:
+    if getattr(application.state, "db_initialized", False):
+        return
+    lock = cast(threading.Lock, application.state.db_init_lock)
+    with lock:
+        if getattr(application.state, "db_initialized", False):
+            return
+        engine = cast(Engine, application.state.engine)
+        initialize_database(engine)
+        cleanup_expired_records(engine)
+        application.state.db_initialized = True
+
+
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncGenerator[None, None]:
     engine = cast(Engine, application.state.engine)
     try:
-        initialize_database(engine)
-        cleanup_expired_records(engine)
+        _ensure_database_initialized(application)
     except SQLAlchemyError as exc:
         logger.error("database_initialization_failed error_type=%s", type(exc).__name__)
         raise RuntimeError("DataShadow database is unavailable") from None
@@ -70,6 +83,8 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.state.engine = create_database_engine(
         database_url or os.getenv("DATABASE_URL", "sqlite+pysqlite:///:memory:")
     )
+    application.state.db_initialized = False
+    application.state.db_init_lock = threading.Lock()
     application.state.rate_limit_per_minute = 60
     application.include_router(router, prefix="/api/v1")
 
@@ -91,7 +106,17 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 (perf_counter() - started_at) * 1000,
             )
 
-        if is_api_request and request.url.path != "/api/v1/sessions":
+        if is_api_request:
+            try:
+                _ensure_database_initialized(request.app)
+            except SQLAlchemyError as exc:
+                logger.error("database_initialization_failed error_type=%s", type(exc).__name__)
+                response = JSONResponse(
+                    status_code=503,
+                    content={"detail": "Service unavailable."},
+                )
+
+        if response is None and is_api_request and request.url.path != "/api/v1/sessions":
             raw_session_id = request.headers.get("X-Session-ID")
             try:
                 session_id = str(UUID(raw_session_id or ""))

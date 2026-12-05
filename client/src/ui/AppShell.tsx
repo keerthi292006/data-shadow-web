@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent
+} from 'react';
 import {
   classifyForm,
   detectNerCandidate,
@@ -344,6 +351,7 @@ export function AppShell() {
   const [decision, setDecision] = useState<ExecutionDecision | null>(null);
   const [result, setResult] = useState<FlowResult | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const sessionRequestRef = useRef<Promise<string> | null>(null);
   const [policyProof, setPolicyProof] = useState<VerifiedPolicyProof | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -548,11 +556,20 @@ export function AppShell() {
       let verifiedProof: VerifiedPolicyProof | null = null;
       if (selectedFeature.remoteEndpoint) {
         if (navigator.onLine) {
-          const activeSession = await createSession();
-          const response = await guardedFetch('/api/v1/policy', {
+          const hadCachedSession = sessionId !== null;
+          let activeSession = await createSession();
+          let response = await guardedFetch('/api/v1/policy', {
             method: 'GET',
             headers: { 'X-Session-ID': activeSession }
           });
+          if (response.status === 400 && hadCachedSession) {
+            setSessionId(null);
+            activeSession = await createSession(true);
+            response = await guardedFetch('/api/v1/policy', {
+              method: 'GET',
+              headers: { 'X-Session-ID': activeSession }
+            });
+          }
           if (!response.ok) {
             throw new Error(`Could not load signed policy (${response.status}).`);
           }
@@ -601,16 +618,47 @@ export function AppShell() {
     }
   }
 
-  async function createSession(): Promise<string> {
-    if (sessionId) return sessionId;
-    const response = await guardedFetch('/api/v1/sessions', { method: 'POST' });
-    if (!response.ok) {
-      throw new Error(`Could not create an anonymous session (${response.status}).`);
+  async function createSession(forceNew = false): Promise<string> {
+    if (!forceNew && sessionId) return sessionId;
+    if (!forceNew && sessionRequestRef.current) return sessionRequestRef.current;
+
+    const request = (async () => {
+      let response: Response;
+      try {
+        response = await guardedFetch('/api/v1/sessions', { method: 'POST' });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.startsWith('Payload guard blocked:')
+        ) {
+          throw error;
+        }
+        throw new Error(
+          'Could not reach the anonymous session service. Verify that the API is running and routed at /api/v1.'
+        );
+      }
+      if (!response.ok) {
+        throw new Error(`Could not create an anonymous session (${response.status}).`);
+      }
+      let body: { readonly sessionId?: string };
+      try {
+        body = (await response.json()) as { readonly sessionId?: string };
+      } catch {
+        throw new Error('The anonymous session endpoint returned an invalid response.');
+      }
+      if (!body.sessionId) throw new Error('The anonymous session response was invalid.');
+      setSessionId(body.sessionId);
+      return body.sessionId;
+    })();
+
+    sessionRequestRef.current = request;
+    try {
+      return await request;
+    } finally {
+      if (sessionRequestRef.current === request) {
+        sessionRequestRef.current = null;
+      }
     }
-    const body = (await response.json()) as { readonly sessionId?: string };
-    if (!body.sessionId) throw new Error('The anonymous session response was invalid.');
-    setSessionId(body.sessionId);
-    return body.sessionId;
   }
 
   async function runFeature(): Promise<void> {
@@ -703,6 +751,7 @@ export function AppShell() {
           }
         });
         if (!response.ok) {
+          if (response.status === 400) setSessionId(null);
           throw new Error(`Request was rejected with status ${response.status}.`);
         }
         remoteData = (await response.json()) as JsonRecord;
@@ -1180,7 +1229,7 @@ export function AppShell() {
                 </section>
 
                 <div className="form-actions">
-                  <button className="primary-button" type="submit">
+                  <button className="primary-button" disabled={busy} type="submit">
                     Review privacy decision <span aria-hidden="true">→</span>
                   </button>
                   <span className="form-footnote">No data leaves this screen.</span>

@@ -1,0 +1,17 @@
+node_modules/
+client/node_modules/
+client/coverage/
+tests/
+docs/
+server/.venv/
+server/tests/
+server/.pytest_cache/
+server/.ruff_cache/
+__pycache__/
+*.py[cod]
+.vitest/
+playwright-report/
+test-results/
+*.log
+.env
+.env.*
