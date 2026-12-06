@@ -35,8 +35,6 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-In production (`APP_ENV=production`), set `DATABASE_URL`, `DATASHADOW_POLICY_SIGNING_PRIVATE_KEY`, `DATASHADOW_POLICY_SIGNING_PUBLIC_KEY`, and `DATASHADOW_OPRF_VAULT_SECRET` from a secret manager (see [Deployment Guide](docs/DEPLOYMENT.md)).
-
 ### 2. Frontend Client (`http://127.0.0.1:5173`)
 
 ```bash
@@ -117,6 +115,5 @@ deploy/                      # Production TLS 1.3 + HSTS + CSP Nginx reverse-pro
 - [Technical Requirements Document](docs/TRD.pdf)
 - [Architectural Decisions](docs/DECISIONS.md)
 - [PRD Section 15 Traceability Matrix](docs/TRACEABILITY.md)
-- [Deployment Guide (CDN, Cloud Run, Managed PostgreSQL, Secret Manager)](docs/DEPLOYMENT.md)
 - [Verification Report](docs/VERIFICATION.md)
 - [Project Rules](AGENTS.md)
