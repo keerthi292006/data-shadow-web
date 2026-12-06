@@ -29,3 +29,7 @@ test-results/
 .env
 .env.*
 !.env.example
+
+datashadow-private.pem
+datashadow-public.pem
+datashadow-public-base64.txt
